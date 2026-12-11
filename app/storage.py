@@ -5,6 +5,7 @@ import sqlite3
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from app.config import DB_PATH
@@ -14,11 +15,64 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_initialized_db_path: Path | None = None
+
+
+def _ensure_initialized(conn: sqlite3.Connection) -> None:
+    global _initialized_db_path
+    if _initialized_db_path == DB_PATH:
+        return
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS documents (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            file_type TEXT NOT NULL,
+            page_count INTEGER NOT NULL DEFAULT 1,
+            word_count INTEGER NOT NULL DEFAULT 0,
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS qa_pairs (
+            id TEXT PRIMARY KEY,
+            document_id TEXT NOT NULL,
+            question TEXT NOT NULL,
+            answer TEXT NOT NULL,
+            question_type TEXT NOT NULL DEFAULT 'short_answer',
+            difficulty TEXT NOT NULL DEFAULT 'medium',
+            options_json TEXT NOT NULL DEFAULT '[]',
+            correct_option TEXT DEFAULT NULL,
+            explanation TEXT NOT NULL DEFAULT '',
+            source_excerpt TEXT NOT NULL DEFAULT '',
+            engine TEXT NOT NULL DEFAULT 'offline-nlp',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS chat_messages (
+            id TEXT PRIMARY KEY,
+            document_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            sources_json TEXT NOT NULL DEFAULT '[]',
+            engine TEXT NOT NULL DEFAULT 'offline-nlp',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+        );
+        """
+    )
+    _initialized_db_path = DB_PATH
+
+
 @contextmanager
 def get_conn():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    _ensure_initialized(conn)
     try:
         yield conn
         conn.commit()
@@ -28,47 +82,7 @@ def get_conn():
 
 def init_db() -> None:
     with get_conn() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS documents (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                filename TEXT NOT NULL,
-                file_type TEXT NOT NULL,
-                page_count INTEGER NOT NULL DEFAULT 1,
-                word_count INTEGER NOT NULL DEFAULT 0,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS qa_pairs (
-                id TEXT PRIMARY KEY,
-                document_id TEXT NOT NULL,
-                question TEXT NOT NULL,
-                answer TEXT NOT NULL,
-                question_type TEXT NOT NULL DEFAULT 'short_answer',
-                difficulty TEXT NOT NULL DEFAULT 'medium',
-                options_json TEXT NOT NULL DEFAULT '[]',
-                correct_option TEXT DEFAULT NULL,
-                explanation TEXT NOT NULL DEFAULT '',
-                source_excerpt TEXT NOT NULL DEFAULT '',
-                engine TEXT NOT NULL DEFAULT 'offline-nlp',
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                id TEXT PRIMARY KEY,
-                document_id TEXT NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                sources_json TEXT NOT NULL DEFAULT '[]',
-                engine TEXT NOT NULL DEFAULT 'offline-nlp',
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
-            );
-            """
-        )
+        _ensure_initialized(conn)
 
 
 def create_document(

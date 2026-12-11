@@ -98,3 +98,17 @@ def test_text_upload_and_file_upload_and_delete():
         assert del_res.status_code == 200
         assert client.get(f"/api/documents/{doc_id}").status_code == 404
         assert client.delete(f"/api/documents/{file_id}").status_code == 200
+
+
+def test_vercel_entrypoint_and_serverless_data_dir(monkeypatch: pytest.MonkeyPatch):
+    import tempfile
+    from api.index import app as vercel_app
+    from app import config
+
+    monkeypatch.setenv("VERCEL", "1")
+    resolved = config._resolve_data_dir()
+    assert str(resolved).startswith(tempfile.gettempdir())
+
+    with TestClient(vercel_app) as client:
+        assert client.get("/api/health").status_code == 200
+        assert client.get("/favicon.ico").status_code == 204
