@@ -100,15 +100,18 @@ def test_text_upload_and_file_upload_and_delete():
         assert client.delete(f"/api/documents/{file_id}").status_code == 200
 
 
-def test_vercel_entrypoint_and_serverless_data_dir(monkeypatch: pytest.MonkeyPatch):
+def test_vercel_serverless_data_dir_and_routes(monkeypatch: pytest.MonkeyPatch):
     import tempfile
-    from api.index import app as vercel_app
     from app import config
+    from app.main import app as fastapi_app
 
     monkeypatch.setenv("VERCEL", "1")
     resolved = config._resolve_data_dir()
     assert str(resolved).startswith(tempfile.gettempdir())
 
-    with TestClient(vercel_app) as client:
+    with TestClient(fastapi_app) as client:
+        assert client.get("/").status_code == 200
+        assert client.get("/static/styles.css").status_code == 200
+        assert client.get("/static/app.js").status_code == 200
         assert client.get("/api/health").status_code == 200
         assert client.get("/favicon.ico").status_code == 204
